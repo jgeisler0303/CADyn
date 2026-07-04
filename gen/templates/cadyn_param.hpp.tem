@@ -58,7 +58,7 @@ public:
     for i:1 thru length(params) do (
         if subvarp(params[i]) then (
             dims: args(params[i]),
-            if length(dims)=1 then dims: endcons(1, dims),
+            if length(dims)=1 then dims: cons(1, dims),
             
             gentran(literal("    Eigen::Matrix<real_type, ", eval(dims[1]), ", ", eval(dims[2]), "> ", eval(op(params[i])), "\;", cr))
         ) else
@@ -75,7 +75,7 @@ public:
     for i:1 thru length(params) do (
         if subvarp(params[i]) then (
             dims: args(params[i]),
-            if length(dims)=1 then dims: endcons(1, dims),
+            if length(dims)=1 then dims: cons(1, dims),
             
             gentran(literal("    info_map[\"", eval(op(params[i])), "\"]= ParameterInfo(", eval(op(params[i])), ".data(), ", eval(dims[1]), ", ", eval(dims[2]), ", offset)\; offset+= ", eval(dims[1]), "*", eval(dims[2]), "\;", cr))
         ) else
