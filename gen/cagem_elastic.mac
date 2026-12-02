@@ -31,7 +31,7 @@ emptyElasticFrame(nedof, name):= block([f],
     f@ap: makeEmptyTaylor(1, 3, 3, 0, nedof, 0, 3),
 
     f@phi: makeEmptyTaylor(1, 3, nedof, 0, nedof, 0, 3),
-    f@psi: makeEmptyTaylor(0, 3, nedof, 0, nedof, 0, 3),
+    f@psi: makeEmptyTaylor(1, 3, nedof, 0, nedof, 0, 3),
     f@sigma: makeEmptyTaylor(1, 6, 1, 0, nedof, 0, 3),
 
     f

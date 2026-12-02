@@ -34,7 +34,7 @@ Trot_elast(sys, nbody, nframe):= block(
     ident(3) + apply("+", makelist(eps*sys@ebody[nbody]@frame[nframe]@ap@M1[i]*sys@states[sys@elastic_dof_idx[nbody][i]], i, 1, length(sys@elastic_dof_idx[nbody])))
 );
 
-Telast(nbody, nframe):= block([Toi, xyz, ori, W, z_elast],
+Telast(nbody, nframe):= block([Toi, xyz, ori, W, W2, z_elast],
     z_elast: [concat(z_elast_, nbody, '_, nframe)[1], concat(z_elast_, nbody, '_, nframe)[2], concat(z_elast_, nbody, '_, nframe)[3]],
     xyz: ebody[nbody]@frame[nframe]@origin@M0 + apply("+", makelist(eps*ebody[nbody]@frame[nframe]@origin@M1[i]*elastic_dof[nbody][i], i, 1, length(elastic_dof[nbody]))),
     /* Second-order translation u2 = 1/2*sum_ij phi1[i][:,j]*q_i*q_j (Wallrapp 1994, Eq. 17), e.g. the
@@ -45,7 +45,10 @@ Telast(nbody, nframe):= block([Toi, xyz, ori, W, z_elast],
     /* Second-order term of the rotation exp(W) = I + W + W^2/2 (W skew): without it the frame is not
        orthogonal to second order, and large forces on the carried bodies (e.g. rotor centrifugal forces)
        produce spurious first-order stiffness terms. */
-    ori: ident(3) + eps*W + eps^2*(W . W)/2,
+    /* Second-order part of the rotation vector, 1/2*sum_ij psi1[i][:,j]*q_i*q_j (Wallrapp 1994, Eq. 20):
+       carries the geometric stiffness of moments acting at the node. Zero unless the SID provides psi1. */
+    W2: apply("+", flatten(makelist(makelist(crossmat(col(ebody[nbody]@frame[nframe]@psi@M1[i], j))*elastic_dof[nbody][i]*elastic_dof[nbody][j], j, 1, length(elastic_dof[nbody])), i, 1, length(elastic_dof[nbody])))),
+    ori: ident(3) + eps*W + eps^2*((W . W)/2 + W2/2),
 
     z_list: append(z_list, z_elast),
     node_forces: endcons([nbody, nframe, concat(z_elast_, nbody, '_, nframe)], node_forces), 
