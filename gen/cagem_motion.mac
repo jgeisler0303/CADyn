@@ -80,10 +80,10 @@ composeMotion(sysdef):= block([elastic_cols, Vp, Wp, erel, vrel, vrel_z, arel, w
         ),
         sysout@vGpartial[i]: Vp,
         sysout@omegapartial[i]: Wp,
-        sysout@vGpartial[i]: simplify(subst([eps_rot=1], sysout@vGpartial[i])),
-        sysout@omegapartial[i]: simplify(subst([eps_rot=1], sysout@omegapartial[i])),
-        sysout@vGpartial_z[i]: simplify(subst([eps_rot=1], sysout@vGpartial_z[i])),
-        sysout@omegapartial_z[i]: simplify(subst([eps_rot=1], sysout@omegapartial_z[i]))
+        sysout@vGpartial[i]: simplify(subst([eps_rot=1], fullratsubst([eps^2=0], sysout@vGpartial[i]))),
+        sysout@omegapartial[i]: simplify(subst([eps_rot=1], fullratsubst([eps^2=0], sysout@omegapartial[i]))),
+        sysout@vGpartial_z[i]: simplify(subst([eps_rot=1], fullratsubst([eps^2=0], sysout@vGpartial_z[i]))),
+        sysout@omegapartial_z[i]: simplify(subst([eps_rot=1], fullratsubst([eps^2=0], sysout@omegapartial_z[i])))
     ),
     
     sysout

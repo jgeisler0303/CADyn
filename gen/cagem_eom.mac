@@ -99,9 +99,11 @@ computeForceBalance(sysdef):= block([R, MG, PhiG_local, aG_local, omegad_local, 
     R: simplify_(R),
     MG: simplify_(MG),
     Re: simplify_(Re),
-    bodyforces@R: makelist(R[i], i, 1, sysdef@nbrbody),
-    bodyforces@MG: makelist(MG[i], i, 1, sysdef@nbrbody),
-    bodyforces@Re: makelist(Re[i], i, 1, sysdef@nbrbody),
+    /* Truncating here is equivalent to the final truncation (the partials carry no negative order) and
+       keeps generalizedBalance and the final fullratsubst small. */
+    bodyforces@R: makelist(fullratsubst([eps^2=0, eps_rot^2=0], R[i]), i, 1, sysdef@nbrbody),
+    bodyforces@MG: makelist(fullratsubst([eps^2=0, eps_rot^2=0], MG[i]), i, 1, sysdef@nbrbody),
+    bodyforces@Re: makelist(fullratsubst([eps^2=0, eps_rot^2=0], Re[i]), i, 1, sysdef@nbrbody),
     
     bodyforces
 );
