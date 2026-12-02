@@ -20,7 +20,10 @@ prepareInput(file):= block([
 
     /* Option flags initialization. */
     if SIMPLIFY='SIMPLIFY then SIMPLIFY: 1,
-    if SMALL_ELAST='SMALL_ELAST then SMALL_ELAST: 0,
+    /* Only the consistent first-order small-deformation formulation exists. SMALL_ELAST=0 used to drop the
+       order marker in the force balance only, while the kinematics stayed truncated: no consistent order. */
+    if SMALL_ELAST='SMALL_ELAST then SMALL_ELAST: 1,
+    if SMALL_ELAST#1 then error("SMALL_ELAST: 0 is no longer supported; elastic bodies are always linearized consistently to first order (set SMALL_ELAST: 1 or omit it)"),
     if WITH_LINEAR='WITH_LINEAR then WITH_LINEAR: 1,
     if WITH_ACCELERATIONS='WITH_ACCELERATIONS then WITH_ACCELERATIONS: 0,
     if WITH_LINEAR#1 then WITH_ACCELERATIONS: 0,

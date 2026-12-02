@@ -1,6 +1,4 @@
 generalizedBalance(sysdef, bodyforces):= block([f, ibody, inode, iedof, idof, iframe, force],
-    if sysdef@SMALL_ELAST=0 then
-        eps: 1,
 
     f: zeromatrix(sysdef@nbrdof, 1),
     

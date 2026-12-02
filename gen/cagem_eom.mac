@@ -1,7 +1,5 @@
 computeForceBalance(sysdef):= block([R, MG, PhiG_local, aG_local, omegad_local, omega_local, R_local, MG_local, Re, Ct, Cr, Ct_, Gr, Gr_, w, Ge, Ge_, K, D, grav_local, eps],
     bodyforces: new(bodyforces_type),
-    if sysdef@SMALL_ELAST=0 then
-        eps: 1,
     
     for i: 1 thru sysdef@nbrbody do (
         rotationToGlobal: submatrix(4, sysdef@T0G[i], 4),
