@@ -47,11 +47,12 @@
 )$>><<gentran(literal("%% File generated form template cadyn_acados.m.tem on ", eval(timedate()), ". Do not edit!", cr))$>>
 <<gentran(literal("%% Multibody system: ", eval(title), cr, cr))$>>
 
-function [model, index_name]= <<gentran(literal(eval(filename)))$>>_acados(param)
+function [model, index_name, model_info]= <<gentran(literal(eval(filename)))$>>_acados(param)
 
 import casadi.*
 
 model = AcadosModel();
+model_info = struct();
 
 % system parameters
 stateName= {
@@ -139,6 +140,9 @@ makeCasADiNamedVector('externals', externalNames, [], 1, 0);
 <<block([i], 
     if length(external) > 0 then (
         gentran(literal(eval(filename), "_acados_external\;", cr))
+    ),
+    for i:1 thru length(external) do (
+        gentran(literal("model_info.", eval(external[i]), " = ", eval(external[i]), ";", cr))
     )
 )$>>
     
@@ -195,7 +199,15 @@ makeCasADiNamedVector('externals', externalNames, [], 1, 0);
             gentran(literal(", ")),
         gentran(literal("sym_y", eval(i)))
     ),
-    gentran(literal("]'\;", cr))    
+    gentran(literal("]'\;", cr)),
+    gentran(literal("model_info.y= sym_y\;", cr)),
+    gentran(literal("model_info.y_names= {")),
+    for i:1 thru length(out_names) do (
+        if i#1 then
+            gentran(literal(", ")),
+        gentran(literal("'", eval(out_names[i]), "'"))
+    ),
+    gentran(literal("}\;", cr))
 )$>>
 
 
