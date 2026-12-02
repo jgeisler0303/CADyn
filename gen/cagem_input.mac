@@ -5,7 +5,7 @@ prepareInput(file):= block([
     filePLT, fileTEXFR, fileTEXEN, fileCPP,
     nbrbodymax, nbrdofmax, nbrdepmax, 
     i, j, j_, k, k_, f, temp, phiG, pi, pdi, pddi, p, pd, pdd, q, nbr_relative, elastic_dof_idx, 
-    SIMPLIFY, SMALL_ELAST, INPUTS, OUTPUTS, STATES, WITH_LINEAR, WITH_ACCELERATIONS, EXTERNAL, DEXT_VARS, EXT_VARS, EXT_PARAM, F_EXT, 
+    SIMPLIFY, SMALL_ELAST, KEEP_Q_QDD, INPUTS, OUTPUTS, STATES, WITH_LINEAR, WITH_ACCELERATIONS, EXTERNAL, DEXT_VARS, EXT_VARS, EXT_PARAM, F_EXT, 
     title, mass, IG, gravity, T0G, TrefG, elastic_dof, ebody, BodyRef, T0Gd, R0G, R0Gd, MatRot, omega, omega_z, omega_, omegad, vG, vG_z, vG_, aG, nbrdof, nbrz, nbrbody, nbrdep, vGpartial, omegapartial, z_list: [], node_forces: [], vGpartial_z, omegapartial_z,
     qi, qdi, Ixx, Iyy, Izz, Ixy, Ixz, Iyz], 
     local(temp, phiG, mass, IG, gravity, T0G, TrefG, elastic_dof, ebody, BodyRef, T0Gd, R0G, R0Gd, MatRot, omega, omega_z, omega_, omegad, vG, vG_z, vG_, aG, vGpartial, omegapartial, vGpartial_z, omegapartial_, qi, qdi, Ixx, Iyy, Izz, Ixy, Ixz, Iyz, pi, pdi, pddi, p, pd, pdd, q, qi, qdi, FinalTime, StepSave, StepMax, EXTERNAL, DEXT_VARS, EXT_VARS, EXT_PARAM, F_EXT),
@@ -24,6 +24,11 @@ prepareInput(file):= block([
        order marker in the force balance only, while the kinematics stayed truncated: no consistent order. */
     if SMALL_ELAST='SMALL_ELAST then SMALL_ELAST: 1,
     if SMALL_ELAST#1 then error("SMALL_ELAST: 0 is no longer supported; elastic bodies are always linearized consistently to first order (set SMALL_ELAST: 1 or omit it)"),
+    /* KEEP_Q_QDD=1 treats elastic accelerations as order zero (Wallrapp 1994, Table 1: q*q_dd kept), so
+       products of a deformation and an elastic acceleration stay in the equations and the mass matrix keeps
+       its first-order deformation dependence in all rows (symmetric). KEEP_Q_QDD=0 drops them (consistent
+       truncation of the residual; mass matrix may be non-symmetric at q<>0). */
+    if KEEP_Q_QDD='KEEP_Q_QDD then KEEP_Q_QDD: 0,
     if WITH_LINEAR='WITH_LINEAR then WITH_LINEAR: 1,
     if WITH_ACCELERATIONS='WITH_ACCELERATIONS then WITH_ACCELERATIONS: 0,
     if WITH_LINEAR#1 then WITH_ACCELERATIONS: 0,
@@ -149,6 +154,7 @@ prepareInput(file):= block([
     sysdef@qdi: makelist(qdi[i], i, 1, length(STATES)),
     sysdef@SIMPLIFY: SIMPLIFY,
     sysdef@SMALL_ELAST: SMALL_ELAST,
+    sysdef@KEEP_Q_QDD: KEEP_Q_QDD,
     sysdef@WITH_LINEAR: WITH_LINEAR,
     sysdef@WITH_ACCELERATIONS: WITH_ACCELERATIONS,
     sysdef@u: INPUTS,

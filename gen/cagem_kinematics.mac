@@ -5,7 +5,7 @@ prepareKinematics(sysdef):= block([
     filePLT, fileTEXFR, fileTEXEN, fileCPP,
     nbrbodymax, nbrdofmax, nbrdepmax, 
     i, j, j_, k, k_, f, temp, phiG, pi, pdi, pddi, p, pd, pdd, q, nbr_relative, elastic_dof_idx, 
-    SIMPLIFY, SMALL_ELAST,INPUTS, STATES, WITH_LINEAR, WITH_ACCELERATIONS, EXTERNAL, DEXT_VARS, EXT_VARS, EXT_PARAM, F_EXT, 
+    SIMPLIFY, SMALL_ELAST, KEEP_Q_QDD, qdd_untag, INPUTS, STATES, WITH_LINEAR, WITH_ACCELERATIONS, EXTERNAL, DEXT_VARS, EXT_VARS, EXT_PARAM, F_EXT, 
     title, mass, IG, gravity, T0G, TrefG, elastic_dof, ebody, BodyRef, T0Gd, R0G, R0Gd, MatRot, omega, omega_z, omega_, omegad, vG, vG_z, vG_, aG, nbrdof, nbrz, nbrbody, nbrdep, vGpartial, omegapartial, z_list: [], node_forces: [], vGpartial_z, omegapartial_z,
     qi, qdi, Ixx, Iyy, Izz, Ixy, Ixz, Iyz], 
     local(temp, phiG, mass, IG, gravity, T0G, TrefG, elastic_dof, ebody, BodyRef, T0Gd, R0G, R0Gd, MatRot, omega, omega_z, omega_, omegad, vG, vG_z, vG_, aG, vGpartial, omegapartial, vGpartial_z, omegapartial_, qi, qdi, Ixx, Iyy, Izz, Ixy, Ixz, Iyz, pi, pdi, pddi, p, pd, pdd, q, qi, qdi, FinalTime, StepSave, StepMax, EXTERNAL, DEXT_VARS, EXT_VARS, EXT_PARAM, F_EXT),
@@ -229,6 +229,13 @@ prepareKinematics(sysdef):= block([
     sysdef@T0G: makelist(simplify(T0G[i]), i, 1, sysdef@nbrbody),
     sysdef@vG: makelist(simplify(vG[i]), i, 1, sysdef@nbrbody),
     sysdef@omega: makelist(simplify(omega[i]), i, 1, sysdef@nbrbody),
+    if sysdef@KEEP_Q_QDD=1 then (
+        qdd_untag: map(lambda([j], sysdef@states_dd[j]=sysdef@states_dd[j]/eps), unique(flatten(sysdef@elastic_dof_idx))),
+        for i:1 thru sysdef@nbrbody do (
+            aG[i]: ratsimp(subst(qdd_untag, aG[i])),
+            omegad[i]: ratsimp(subst(qdd_untag, omegad[i]))
+        )
+    ),
     sysdef@aG: makelist(simplify(aG[i]), i, 1, sysdef@nbrbody),
     sysdef@omegad: makelist(simplify(omegad[i]), i, 1, sysdef@nbrbody),
     sysdef@vGpartial: makelist(makelist(simplify(vGpartial[i, j]), j, 1, sysdef@nbrdof), i, 1, sysdef@nbrbody),

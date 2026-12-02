@@ -37,6 +37,10 @@ Trot_elast(sys, nbody, nframe):= block(
 Telast(nbody, nframe):= block([Toi, xyz, ori, W, z_elast],
     z_elast: [concat(z_elast_, nbody, '_, nframe)[1], concat(z_elast_, nbody, '_, nframe)[2], concat(z_elast_, nbody, '_, nframe)[3]],
     xyz: ebody[nbody]@frame[nframe]@origin@M0 + apply("+", makelist(eps*ebody[nbody]@frame[nframe]@origin@M1[i]*elastic_dof[nbody][i], i, 1, length(elastic_dof[nbody]))),
+    /* Second-order translation u2 = 1/2*sum_ij phi1[i][:,j]*q_i*q_j (Wallrapp 1994, Eq. 17), e.g. the
+       foreshortening of a bent tower. In the kinematics, rather than as node force times phi1, so that the
+       inertia of the carried bodies enters symmetrically when q*q_dd is kept. */
+    xyz: xyz + eps^2/2*apply("+", flatten(makelist(makelist(col(ebody[nbody]@frame[nframe]@phi@M1[i], j)*elastic_dof[nbody][i]*elastic_dof[nbody][j], j, 1, length(elastic_dof[nbody])), i, 1, length(elastic_dof[nbody])))),
     W: apply("+", makelist(ebody[nbody]@frame[nframe]@ap@M1[i]*elastic_dof[nbody][i], i, 1, length(elastic_dof[nbody]))),
     /* Second-order term of the rotation exp(W) = I + W + W^2/2 (W skew): without it the frame is not
        orthogonal to second order, and large forces on the carried bodies (e.g. rotor centrifugal forces)
@@ -66,7 +70,7 @@ abs_accel_elast(sys, nbody, nframe):= block([T_ref, v_ref, a_ref, w_ref, ebody, 
     
     r_rel: ebody@frame[nframe]@origin@M0 + apply("+", makelist(eps*ebody@frame[nframe]@origin@M1[i]*sys@states[sys@elastic_dof_idx[nbody][i]], i, 1, length(sys@elastic_dof_idx[nbody]))),
     v_rel: apply("+", makelist(eps*ebody@frame[nframe]@origin@M1[i]*sys@states_d[sys@elastic_dof_idx[nbody][i]], i, 1, length(sys@elastic_dof_idx[nbody]))),
-    a_rel: apply("+", makelist(eps*ebody@frame[nframe]@origin@M1[i]*sys@states_dd[sys@elastic_dof_idx[nbody][i]], i, 1, length(sys@elastic_dof_idx[nbody]))),
+    a_rel: apply("+", makelist((if sys@KEEP_Q_QDD=1 then 1 else eps)*ebody@frame[nframe]@origin@M1[i]*sys@states_dd[sys@elastic_dof_idx[nbody][i]], i, 1, length(sys@elastic_dof_idx[nbody]))),
     
     a_abs: abs_accel(T_ref, v_ref, a_ref, w_ref, wd_ref, r_rel, v_rel, a_rel)   
 );

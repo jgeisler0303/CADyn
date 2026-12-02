@@ -1,5 +1,6 @@
-computeForceBalance(sysdef):= block([R, MG, PhiG_local, aG_local, omegad_local, omega_local, R_local, MG_local, Re, Ct, Cr, Ct_, Gr, Gr_, w, Ge, Ge_, K, D, grav_local, eps],
+computeForceBalance(sysdef):= block([R, MG, PhiG_local, aG_local, omegad_local, omega_local, R_local, MG_local, Re, Ct, Cr, Ct_, Gr, Gr_, w, Ge, Ge_, K, D, grav_local, eps, eps_dd],
     bodyforces: new(bodyforces_type),
+    eps_dd: if sysdef@KEEP_Q_QDD=1 then 1 else eps,
     
     for i: 1 thru sysdef@nbrbody do (
         rotationToGlobal: submatrix(4, sysdef@T0G[i], 4),
@@ -20,7 +21,7 @@ computeForceBalance(sysdef):= block([R, MG, PhiG_local, aG_local, omegad_local, 
             Ct_dd: zeromatrix(3, 1),
             for iedof: 1 thru length(sysout@elastic_dof_idx[i]) do (
                 Ct_d: Ct_d + transpose(row(Ct, iedof)) * sysdef@states_d[sysout@elastic_dof_idx[i][iedof]]*eps,
-                Ct_dd: Ct_dd + transpose(row(Ct, iedof)) * sysdef@states_dd[sysout@elastic_dof_idx[i][iedof]]*eps
+                Ct_dd: Ct_dd + transpose(row(Ct, iedof)) * sysdef@states_dd[sysout@elastic_dof_idx[i][iedof]]*eps_dd
             ),
             R[i]: R[i] -   2 * crossmat(sysdef@omega[i]) . rotationToGlobal . Ct_d,
             R[i]: R[i] - rotationToGlobal . Ct_dd
@@ -43,7 +44,7 @@ computeForceBalance(sysdef):= block([R, MG, PhiG_local, aG_local, omegad_local, 
             Cr: evalModalTaylor(sysdef@ebody[i]@Cr, sysdef@elastic_dof_idx[i], sysdef@states, eps),
             Cr_dd: zeromatrix(3, 1),
             for iedof: 1 thru length(sysout@elastic_dof_idx[i]) do (
-                Cr_dd: Cr_dd + transpose(row(Cr, iedof)) * sysdef@states_dd[sysout@elastic_dof_idx[i][iedof]]*eps
+                Cr_dd: Cr_dd + transpose(row(Cr, iedof)) * sysdef@states_dd[sysout@elastic_dof_idx[i][iedof]]*eps_dd
             ),
             MG[i]: MG[i] - rotationToGlobal . Cr_dd,
             
@@ -67,7 +68,7 @@ computeForceBalance(sysdef):= block([R, MG, PhiG_local, aG_local, omegad_local, 
                 Re[i][iedof, 1]: - row(Ct, iedof) . aG_grav_local,
                 Re[i][iedof, 1]: Re[i][iedof, 1] - row(Cr, iedof) . omegad_local,
                 for jedof: 1 thru length(sysout@elastic_dof_idx[i]) do (
-                    Re[i][iedof, 1]: Re[i][iedof, 1] - sysdef@ebody[i]@Me@M0[iedof, jedof] * sysdef@states_dd[sysout@elastic_dof_idx[i][jedof]]*eps
+                    Re[i][iedof, 1]: Re[i][iedof, 1] - sysdef@ebody[i]@Me@M0[iedof, jedof] * sysdef@states_dd[sysout@elastic_dof_idx[i][jedof]]*eps_dd
                 )
             ),
             
