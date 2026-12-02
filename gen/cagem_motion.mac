@@ -1,4 +1,4 @@
-composeMotion(sysdef):= block([erel, vrel, vrel_z, arel, wrel, wrel_z, wdrel, vGpartial, omegapartial, vGpartial_z, omegapartial_z, elasticpartial],
+composeMotion(sysdef):= block([elastic_cols, Vp, Wp, erel, vrel, vrel_z, arel, wrel, wrel_z, wdrel, vGpartial, omegapartial, vGpartial_z, omegapartial_z, elasticpartial],
     sysout: copy(sysdef),
     for i: 1 thru sysout@nbrbody do (
         vGpartial: zeromatrix(3, 0),
@@ -63,12 +63,27 @@ composeMotion(sysdef):= block([erel, vrel, vrel_z, arel, wrel, wrel_z, wdrel, vG
         sysout@elasticpartial[i]: simplify(subst([eps=1, eps_rot=1], fullratsubst([eps_rot^2=0], elasticpartial)))
     ),
     
+    /* The partial velocities keep the order marker eps of their configuration dependence, so that the
+       final truncation eps^2=0 removes products of two elastic deflections. Only the eps that tags an
+       elastic rate itself (velocities contain eps*q_d for elastic q) is divided out of that rate's column.
+       eps_rot is not truncated here: a rotation rate times a rotated lever arm (omega_ref x W*d) carries
+       eps_rot^2 but is first order in eps; dropping it breaks the cancellation of rigid-rotation terms. */
+    elastic_cols: unique(flatten(sysout@elastic_dof_idx)),
     for i: 1 thru sysout@nbrbody do (
-        sysout@vGpartial[i]: simplify(subst([eps=1, eps_rot=1], fullratsubst([eps_rot^2=0], sysout@vGpartial[i]))),
-        sysout@omegapartial[i]: simplify(subst([eps=1, eps_rot=1], fullratsubst([eps_rot^2=0], sysout@omegapartial[i]))),
-        sysout@vGpartial_z[i]: simplify(subst([eps=1, eps_rot=1], fullratsubst([eps_rot^2=0], sysout@vGpartial_z[i]))),
-        sysout@omegapartial_z[i]: simplify(subst([eps=1, eps_rot=1], fullratsubst([eps_rot^2=0], sysout@omegapartial_z[i])))
-                                     
+        Vp: copymatrix(sysout@vGpartial[i]),
+        Wp: copymatrix(sysout@omegapartial[i]),
+        for j in elastic_cols do (
+            for k: 1 thru 3 do (
+                Vp[k, j]: ratsimp(Vp[k, j]/eps),
+                Wp[k, j]: ratsimp(Wp[k, j]/eps)
+            )
+        ),
+        sysout@vGpartial[i]: Vp,
+        sysout@omegapartial[i]: Wp,
+        sysout@vGpartial[i]: simplify(subst([eps_rot=1], sysout@vGpartial[i])),
+        sysout@omegapartial[i]: simplify(subst([eps_rot=1], sysout@omegapartial[i])),
+        sysout@vGpartial_z[i]: simplify(subst([eps_rot=1], sysout@vGpartial_z[i])),
+        sysout@omegapartial_z[i]: simplify(subst([eps_rot=1], sysout@omegapartial_z[i]))
     ),
     
     sysout
