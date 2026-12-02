@@ -31,7 +31,7 @@ Tdisp(x,y,z):= block([Toi],
 );
 
 Trot_elast(sys, nbody, nframe):= block(
-    ident(3) + apply("+", makelist(eps*eps_rot*sys@ebody[nbody]@frame[nframe]@ap@M1[i]*sys@states[sys@elastic_dof_idx[nbody][i]], i, 1, length(sys@elastic_dof_idx[nbody])))
+    ident(3) + apply("+", makelist(eps*sys@ebody[nbody]@frame[nframe]@ap@M1[i]*sys@states[sys@elastic_dof_idx[nbody][i]], i, 1, length(sys@elastic_dof_idx[nbody])))
 );
 
 Telast(nbody, nframe):= block([Toi, xyz, ori, W, z_elast],
@@ -40,9 +40,8 @@ Telast(nbody, nframe):= block([Toi, xyz, ori, W, z_elast],
     W: apply("+", makelist(ebody[nbody]@frame[nframe]@ap@M1[i]*elastic_dof[nbody][i], i, 1, length(elastic_dof[nbody]))),
     /* Second-order term of the rotation exp(W) = I + W + W^2/2 (W skew): without it the frame is not
        orthogonal to second order, and large forces on the carried bodies (e.g. rotor centrifugal forces)
-       produce spurious first-order stiffness terms. Tagged eps^2 without eps_rot, so that it survives
-       the eps_rot^2=0 truncation of the partial velocities and enters the elastic equations at first order. */
-    ori: ident(3) + eps*eps_rot*W + eps^2*(W . W)/2,
+       produce spurious first-order stiffness terms. */
+    ori: ident(3) + eps*W + eps^2*(W . W)/2,
 
     z_list: append(z_list, z_elast),
     node_forces: endcons([nbody, nframe, concat(z_elast_, nbody, '_, nframe)], node_forces), 
