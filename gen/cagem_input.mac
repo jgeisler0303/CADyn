@@ -45,6 +45,9 @@ prepareInput(file):= block([
     if StepSave='StepSave then StepSave: 0.01,
     if StepMax='StepMax then StepMax: 0.01,
 
+    if not(member(TrefG, arrays)) then TrefG[0]: [],
+    if not(member(elastic_dof, arrays)) then elastic_dof[0]: [],
+
     if STATES=[] then (
         all_q_states: sublist(listofvars([listarray(T0G), listarray(TrefG), listarray(elastic_dof), F_EXT]), lambda([x], subvarp(x) and op(x)='q)),
         max_q_index: max(lmax(flatten(map(args, all_q_states))), 0),
@@ -67,8 +70,6 @@ prepareInput(file):= block([
             warning("State ", string(STATES[i]), " is not used in any tranformation matrix")
     ),
     
-    if not(member(TrefG, arrays)) then TrefG[0]: [],
-    if not(member(elastic_dof, arrays)) then elastic_dof[0]: [],
     nbrbody: lmax(append(flatten(rest(arrayinfo(T0G), 2)), flatten(rest(arrayinfo(TrefG), 2)))),
     /* TODO: make multi body formalism use derivatives of external states */
     nbrdof: length(STATES)-length(F_EXT),
