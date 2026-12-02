@@ -130,6 +130,11 @@ function [gen_cmd, load_cmd]= get_generator(generator, target_path, const_matrix
 if generator(1)=='_', generator(1)= []; end
 
 template_name= ['cadyn_' generator '.tem'];
+if ~exist(strrep(cagem_path, 'cagem.mac', fullfile('templates', template_name)), 'file')
+    % fall back to a bare template name without the "cadyn_" prefix,
+    % e.g. "ocp_pp_dae.hpp.tem" instead of "cadyn_ocp_pp_dae.hpp.tem"
+    template_name= [generator '.tem'];
+end
 if exist(strrep(cagem_path, 'cagem.mac', fullfile('templates', template_name)), 'file')
     load_cmd= '';
     gen_cmd= ['cadyn_gen_template(sys, \"' template_name '\", \"' target_path '\", ' num2str(const_matrix_once) ')\$ '];

@@ -32,3 +32,17 @@ The concrete workflow is as follows:
 Alternatively, you can copy the `makefile` from the `examples` directory into the directory where your system description  -- and only this -- lives. There you can run `make all` which will perform all above steps in one.
 
 This instruction assumes that you built the CADyn library using the provided eclipse project or by running `make all` in the "Debug" directory.
+
+Code generation targets
+=======================
+
+All code-generation targets live in `gen/templates/` and are driven from MATLAB through `gen/makeCAGEM.m`, which runs the cagem pipeline and `cadyn_gen_template` in a single maxima batch:
+
+```matlab
+makeCAGEM(model_path, target_path, 0, {'_<target>'})
+% -> <target_path>/<model_name>_<target>
+```
+
+The leading underscore keeps the output name per model. The `cadyn_` prefix is optional: `makeCAGEM` first looks for `templates/cadyn_<target>.tem` and falls back to `templates/<target>.tem`. Existing targets include `direct.hpp`, `ode1.hpp`, `descriptor_form.hpp`, `acados.m`, `acados.py` and the helper targets `param.hpp`, `model_indices.m`, `pre_calc.m`, `Externals.hpp`, `bodies.hpp`.
+
+`_ocp_pp_dae.hpp` (template `gen/templates/ocp_pp_dae.hpp.tem`) generates a self-contained C++ header that exposes the model as an ocp++ continuous-time DAE model (the duck-typed contract in `ocp/integrators/dae_model.hpp`, consumed by `ocp::ImplicitRkIntegrator`), together with a `<model>Parameters` struct that exposes every model parameter by name through the ocp++ inspect protocol. When the model declares external equations, the header includes a user-supplied `<model>_Externals.hpp` that implements `calculateExternal()` / `calculateExternalWithDeriv()`. See `docs/plans/ocp_dae_template.md` for the state layout, the externals contract, and validation results.

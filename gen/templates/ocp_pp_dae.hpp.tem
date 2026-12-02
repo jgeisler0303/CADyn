@@ -1,0 +1,510 @@
+<<block([i, j, k, i_, j_, idx, dims, pc, vc],
+    load(cadyn_gen_util),
+    file: sysdef@sys_rel@file,
+    title: sysdef@sys_rel@name,
+    nbrdof: sysdef@sys_rel@nbrdof,
+    nbrin: sysdef@sys_rel@nbrin,
+    states: sysdef@sys_rel@states,
+    states_d: sysdef@sys_rel@states_d,
+    states_dd: sysdef@sys_rel@states_dd,
+    /* named "uin" to avoid shadowing the C symbol u (the C input array) */
+    uin: sysdef@sys_rel@u,
+    y: sysdef@outputs,
+    external: sysdef@sys_rel@external,
+    d_external: sysdef@sys_rel@d_external,
+    params: sysdef@all_params,
+    f: sysdef@f,
+
+    /* ---- elimination (same criterion as cadyn_ode1.hpp.tem / cadyn_acados.m.tem):
+       a state (position or velocity) is eliminated from the DAE state vector
+       iff it does not appear in the EOM rows nor in the outputs            ---- */
+    el_state: [],
+    for i:1 thru nbrdof do (
+        el_state: endcons(freeof(states[i], f) and freeof(states[i], y), el_state)
+    ),
+    el_velo: [],
+    for i:1 thru nbrdof do (
+        el_velo: endcons(freeof(states_dd[i], f) and freeof(states_dd[i], y), el_velo)
+    ),
+    pos_kept: makelist(not(el_state[i]), i, 1, nbrdof),
+    velo_kept: makelist(not(el_velo[i]), i, 1, nbrdof),
+    npos: length(sublist(pos_kept, lambda([b], b))),
+    nvel: length(sublist(velo_kept, lambda([b], b))),
+    nx: npos + nvel,
+    if nx = 0 then
+        error("ocp_pp_dae.hpp: no states kept for model ", string(file)),
+
+    /* ---- C slot indices (0-based, -1 if the slot is not present)
+       x    = [kept positions (dof order); kept velocities (dof order)]
+       xdot = [dot(kept positions);        qdd of kept velocities]           ---- */
+    x_idx_pos: makelist(0, i, 1, nbrdof),
+    x_idx_vel: makelist(0, i, 1, nbrdof),
+    xd_idx_pos: makelist(0, i, 1, nbrdof),
+    xd_idx_vel: makelist(0, i, 1, nbrdof),
+    pc: 0,
+    vc: 0,
+    for i:1 thru nbrdof do (
+        if pos_kept[i] then (
+            x_idx_pos[i]: pc,
+            xd_idx_pos[i]: pc,
+            pc: pc+1
+        ) else (
+            x_idx_pos[i]: -1,
+            xd_idx_pos[i]: -1
+        ),
+        if velo_kept[i] then (
+            x_idx_vel[i]: npos + vc,
+            xd_idx_vel[i]: npos + vc,
+            vc: vc+1
+        ) else (
+            x_idx_vel[i]: -1,
+            xd_idx_vel[i]: -1
+        )
+    ),
+
+    /* ---- gensym placeholders for dot(position); the C name of the
+       placeholder is 'xdot[xd_idx_pos[i]]' (avoids concat('dot, ...)
+       which breaks on default states q[i])                                  ---- */
+    xdotph: makelist(gensym("ocp_dot"), i, 1, nbrdof),
+
+    /* ---- f_ = DAE residual rows (cadyn_acados.m.tem style):
+       (a) for velo-eliminated DOF j, substitute states_d[j] -> xdotph[j]
+           (the velocity is not a state; it is the derivative of x[pos])
+       (b) append integrator rows xdotph[i] - states_d[i] for DOFs with
+           both position and velocity kept                                 ---- */
+    f_: f,
+    for i:1 thru nbrdof do (
+        for j:1 thru nbrdof do (
+            if el_velo[j] then
+                f_[i]: subst(xdotph[j], states_d[j], f_[i])
+        )
+    ),
+    for i:1 thru nbrdof do (
+        if not(el_velo[i]) and not(el_state[i]) then
+            f_: endcons(xdotph[i] - states_d[i], f_)
+    ),
+    if length(f_) # nx then
+        error("ocp_pp_dae.hpp: ", length(f_), " DAE rows but nx = ", nx, " for model ", string(file),
+              " (a DOF with neither position nor velocity kept?)"),
+
+    /* ---- x / xdot symbol vectors in C slot order                        ---- */
+    x_syms: [],
+    for i:1 thru nbrdof do (
+        if pos_kept[i] then
+            x_syms: endcons(states[i], x_syms)
+    ),
+    for i:1 thru nbrdof do (
+        if velo_kept[i] then
+            x_syms: endcons(states_d[i], x_syms)
+    ),
+    xdot_syms: [],
+    for i:1 thru nbrdof do (
+        if pos_kept[i] then
+            xdot_syms: endcons(xdotph[i], xdot_syms)
+    ),
+    for i:1 thru nbrdof do (
+        if velo_kept[i] then
+            xdot_syms: endcons(states_dd[i], xdot_syms)
+    ),
+
+    /* ---- Jacobians                                                       ---- */
+    dFdx: simplify(jacobian(f_, x_syms)),
+    dFxdot: simplify(jacobian(f_, xdot_syms)),
+    if nbrin > 0 then
+        dFdu: simplify(jacobian(f_, uin))
+    else
+        dFdu: [],
+
+    /* ---- C symbol mapping (subst_list; same style as the ode1 template) ----
+       The C slot symbols are built as *unquoted* subvars with the index
+       bound to a local first: the quoted form 'x[expr] would be a
+       literal-name atom in this Maxima build, which gentran would print
+       verbatim (invalid C).  The plain symbols x / xdot / u are unbound
+       in the fresh batch session, so x[idx] etc. build true subvars.    ---- */
+    subst_list: [],
+    for i:1 thru nbrdof do (
+        if pos_kept[i] then (
+            idx: x_idx_pos[i],
+            subst_list: endcons(states[i]=x[idx], subst_list),
+            idx: xd_idx_pos[i],
+            subst_list: endcons(xdotph[i]=xdot[idx], subst_list)
+        ),
+        if velo_kept[i] then (
+            idx: x_idx_vel[i],
+            subst_list: endcons(states_d[i]=x[idx], subst_list),
+            idx: xd_idx_vel[i],
+            subst_list: endcons(states_dd[i]=xdot[idx], subst_list)
+        )
+    ),
+    for i:1 thru nbrin do (
+        idx: i-1,
+        subst_list: endcons(uin[i]=u[idx], subst_list)
+    ),
+    for i:1 thru length(params) do (
+        /* matrix (subvar) params are exposed only via the Parameters struct,
+           never in the EOM expressions                                     */
+        if not(subvarp(params[i])) then
+            subst_list: endcons(params[i]=concat('param\., params[i]), subst_list)
+    ),
+
+    /* ---- sanity checks -----------------------------------------------------
+       (1) Every name that becomes a C identifier must be a plain C
+           identifier: parameter names (Parameters struct) always, external
+           names (class members) always, and state/input names when externals
+           exist (states_ / inputs_ struct members).  A name qualifies iff
+           it parses back to a plain Maxima symbol: subvar-like names (q[1],
+           cp_lut[25,91]) and operator expressions (a-b, a b) do not.
+           (Character-class string iteration is unusable in this Maxima
+           build: substring/position/string_to_list are broken/absent.)
+       (2) No model symbol may survive the substitution to the C slots.
+           freeof(S, E) uses the CADyn argument order (as in the
+           ode1/acados templates): true iff S does not occur in E.  It does
+           not descend into matrices, so ocp_dae_contains() recurses over
+           expressions, lists, and matrices.                               ---- */
+    ocp_dae_contains(s, e):= block([i, j],
+        if atom(e) then
+            return(is(e = s))
+        else (
+            if matrixp(e) then (
+                /* rows(e) is not available in this Maxima build;
+                   args(e) gives the row vectors, e[1] the first row    */
+                for i:1 thru length(args(e)) do
+                    for j:1 thru length(e[1]) do (
+                        if ocp_dae_contains(s, e[i, j]) then
+                            return(true)
+                    ),
+                false
+            ) else (
+                if listp(e) then (
+                    for i:1 thru length(e) do (
+                        if ocp_dae_contains(s, e[i]) then
+                            return(true)
+                    ),
+                    false
+                ) else
+                    not(freeof(s, e))
+            )
+        )
+    ),
+    is_c_ident: lambda([s], symbolp(read(string(s)))),
+    pname_of: lambda([p], if subvarp(p) then op(p) else p),
+    if not(all(map(lambda([p], is_c_ident(pname_of(p))), params))) then
+        error("ocp_pp_dae.hpp: parameter names must be valid C identifiers: ", string(file)),
+    if not(all(map(is_c_ident, append(external, d_external)))) then
+        error("ocp_pp_dae.hpp: external names must be valid C identifiers: ", string(file)),
+    if length(external) > 0 and
+       not(all(map(is_c_ident, append(states, states_d, uin)))) then
+        error("ocp_pp_dae.hpp: state/input names must be valid C identifiers (used as states_/inputs_ members): ", string(file)),
+
+    sub_f_: makelist(subst(subst_list, f_[i]), i, 1, length(f_)),
+    sub_dFdx: subst(subst_list, dFdx),
+    sub_dFxdot: subst(subst_list, dFxdot),
+    sub_dFdu: if nbrin > 0 then subst(subst_list, dFdu) else [],
+    model_syms: append(states, states_d, states_dd, uin, xdotph, params),
+    bad_syms: [],
+    for i:1 thru length(model_syms) do (
+        s: model_syms[i],
+        for k:1 thru length(f_) do (
+            if ocp_dae_contains(s, sub_f_[k]) then
+                bad_syms: endcons(s, bad_syms)
+        ),
+        if ocp_dae_contains(s, sub_dFdx) then
+            bad_syms: endcons(s, bad_syms),
+        if ocp_dae_contains(s, sub_dFxdot) then
+            bad_syms: endcons(s, bad_syms),
+        if nbrin > 0 and ocp_dae_contains(s, sub_dFdu) then
+            bad_syms: endcons(s, bad_syms)
+    ),
+    if length(bad_syms) > 0 then
+        error("ocp_pp_dae.hpp: unmapped model symbols in DAE expressions of ", string(file), ": ", bad_syms)
+
+)$>>
+<<gentran(literal("\/\* File generated from template ocp_pp_dae.hpp.tem on ", eval(timedate()), ". Do not edit! \*\/", cr))$>>
+<<gentran(literal("\/\* Multibody system: ", eval(title), " \*\/", cr))$>>
+<<gentran(literal("//", cr))$>>
+<<gentran(literal("// DAE model for the ocp++ implicit (IRK) integrator. Duck-typed contract", cr))$>>
+<<gentran(literal("// (ocp/integrators/dae_model.hpp):", cr))$>>
+<<gentran(literal("//", cr))$>>
+<<gentran(literal("//     state_t F(const state_t& x, const state_t& xdot, const control_t& u, double t) const;", cr))$>>
+<<gentran(literal("//     void F_jac(const state_t& x, const state_t& xdot, const control_t& u, double t,", cr))$>>
+<<gentran(literal("//                    jac_t& dFdx, jac_t& dFxdot, jac_u_t& dFdu) const;", cr))$>>
+<<gentran(literal("//", cr))$>>
+<<gentran(literal("// State layout:", cr))$>>
+<<gentran(literal("//     x    = [kept positions (dof order); kept velocities (dof order)]", cr))$>>
+<<gentran(literal("//     xdot = [dot(kept positions);         qdd of kept velocities]", cr))$>>
+<<gentran(literal("//", cr))$>>
+<<gentran(literal("// Parameters live in the ", eval(filename), "Parameters struct (member `param`),", cr))$>>
+<<gentran(literal("// exposed via the ocp++ inspect protocol (ocp/utils/inspect.hpp).", cr))$>>
+<<gentran(literal("// The model is time-invariant: `t` is unused.", cr))$>>
+<<block([],
+    if length(external) > 0 then (
+        gentran(literal("//", cr)),
+        gentran(literal("// External equations: calculateExternal() / calculateExternalWithDeriv() are", cr)),
+        gentran(literal("// user-defined in \"", eval(filename), "_Externals.hpp\" (included at the bottom)", cr)),
+        gentran(literal("// of this header) and invoked from F() / F_jac() via const_cast: the IRK", cr)),
+        gentran(literal("// integrator stores the DAE by value and calls const methods.", cr))
+    )
+)$>>
+<<gentran(literal("//", cr, cr))$>>
+
+#ifndef <<gentran(literal(eval(filename)))$>>_OCP_PP_DAE_HPP
+#define <<gentran(literal(eval(filename)))$>>_OCP_PP_DAE_HPP
+
+#include <array>
+#include <cmath>
+#include <Eigen/Dense>
+
+#include "ocp/utils/inspect.hpp"
+
+typedef double real_type;
+
+/* Shared parameters of the model; exposed by name via the ocp++ inspect
+ * protocol. Scalar leaves default to 0, matrix leaves are zero-initialized. */
+<<gentran(literal("struct ", eval(filename), "Parameters {", cr))$>>
+<<block([i, dims],
+    for i:1 thru length(params) do (
+        if subvarp(params[i]) then (
+            dims: args(params[i]),
+            if length(dims)=1 then
+                dims: endcons(1, dims),
+            gentran(literal("    Eigen::Matrix<double, ", eval(dims[1]), ", ", eval(dims[2]), "> ", eval(op(params[i])), "\;", cr))
+        ) else
+            gentran(literal("    double ", eval(params[i]), "= 0.0\;", cr))
+    )
+)$>>
+<<gentran(literal("    ", eval(filename), "Parameters()", cr))$>>
+    {
+<<block([i],
+    for i:1 thru length(params) do (
+        if subvarp(params[i]) then
+            gentran(literal("        ", eval(op(params[i])), ".setZero()\;", cr))
+    )
+)$>>
+    }
+
+    template <class Visitor>
+    static constexpr void inspect(Visitor&& vis)
+    {
+<<block([i, pname],
+    for i:1 thru length(params) do (
+        if subvarp(params[i]) then
+            pname: op(params[i])
+        else
+            pname: params[i],
+        gentran(literal("        vis(\"", eval(string(pname)), "\", &", eval(filename), "Parameters::", eval(pname), ")\;", cr))
+    )
+)$>>
+    }
+};
+
+/* Structural dimensions for the ocp++ Problem interface
+ * (ocp/problem.hpp): a concrete problem uses these as its Dims tag.
+ * np = 0: the model parameters live in the user-managed Parameters
+ * struct (inspect protocol), not in the NLP sensitivity parameter vector.
+ * No constraints are emitted by the template; all box/soft index sets
+ * are empty (a concrete problem may add constraints on top). */
+<<gentran(literal("struct ", eval(filename), "Dims {", cr))$>>
+    static constexpr int nx = <<gentran(literal(eval(nx)))$>>;
+    static constexpr int nu = <<gentran(literal(eval(nbrin)))$>>;
+    static constexpr int ng = 0;
+    static constexpr int ne = 0;
+    static constexpr int nl = 0;
+    static constexpr int ng_t = 0;
+    static constexpr int ne_t = 0;
+    static constexpr int nl_t = 0;
+    static constexpr int np   = 0;
+
+    static constexpr bool fixed_initial_state = false;
+    static constexpr bool has_dynamics_hess = false;
+    static constexpr bool has_constr_hess = false;
+
+<<block([i],
+    gentran(literal("    static constexpr std::array<const char*, ", eval(nx), "> state_names = {")),
+    for i:1 thru nx do (
+        gentran(literal(cr, "        \"", eval(string(x_syms[i])), "\"")),
+        if i#nx then
+            gentran(literal(","))
+    ),
+    gentran(literal(cr, "    }\;", cr))
+)$>>
+<<block([i],
+    if nbrin = 0 then (
+        gentran(literal("    static constexpr std::array<const char*, 0> control_names = {}\;", cr))
+    ) else (
+        gentran(literal("    static constexpr std::array<const char*, ", eval(nbrin), "> control_names = {")),
+        for i:1 thru nbrin do (
+            gentran(literal(cr, "        \"", eval(string(uin[i])), "\"")),
+            if i#nbrin then
+                gentran(literal(","))
+        ),
+        gentran(literal(cr, "    }\;", cr))
+    )
+)$>>
+    static constexpr std::array<int, 0> state_box_idx = {};
+    static constexpr std::array<int, 0> control_box_idx = {};
+    static constexpr std::array<int, 0> terminal_state_box_idx = {};
+    static constexpr std::array<int, 0> ineq_soft_idx = {};
+    static constexpr std::array<int, 0> eq_soft_idx = {};
+    static constexpr std::array<int, 0> lin_soft_idx = {};
+    static constexpr std::array<int, 0> terminal_ineq_soft_idx = {};
+    static constexpr std::array<int, 0> terminal_eq_soft_idx = {};
+    static constexpr std::array<int, 0> terminal_lin_soft_idx = {};
+    static constexpr std::array<int, 0> state_box_soft_idx = {};
+    static constexpr std::array<int, 0> control_box_soft_idx = {};
+    static constexpr std::array<int, 0> terminal_state_box_soft_idx = {};
+};
+
+/* DAE model class (duck-typed, see ocp/integrators/dae_model.hpp).
+ * All methods are const; `t` is ignored (time-invariant model). */
+<<gentran(literal("class ", eval(filename), " {", cr))$>>
+public:
+    <<gentran(literal(eval(filename)))$>>();
+<<block([],
+    if length(external) > 0 then (
+        gentran(literal("    void calculateExternal()\;", cr)),
+        gentran(literal("    void calculateExternalWithDeriv()\;", cr))
+    )
+)$>>
+    <<gentran(literal(eval(filename), "Parameters"))$>> param;
+<<block([i],
+    for i:1 thru length(external) do
+        gentran(literal("    double ", eval(external[i]), "\;", cr)),
+    for i:1 thru length(d_external) do
+        gentran(literal("    double ", eval(d_external[i]), "\;", cr))
+)$>>
+<<block([i],
+    if length(external) > 0 then (
+        /* named accessors used by user external code (e.g. aero lookups) */
+        gentran(literal("    struct states_t {", cr)),
+        gentran(literal("    public:", cr)),
+        for i:1 thru nbrdof do (
+            gentran(literal("        double ", eval(states[i]), "\;", cr))
+        ),
+        for i:1 thru nbrdof do (
+            gentran(literal("        double ", eval(states_d[i]), "\;", cr))
+        ),
+        gentran(literal("    }\;", cr, cr)),
+        gentran(literal("    mutable states_t states\;", cr, cr)),
+        gentran(literal("    struct inputs_t {", cr)),
+        gentran(literal("    public:", cr)),
+        for i:1 thru nbrin do (
+            gentran(literal("        double ", eval(uin[i]), "\;", cr))
+        ),
+        gentran(literal("    }\;", cr, cr)),
+        gentran(literal("    mutable inputs_t inputs\;", cr))
+    )
+)$>>
+
+    static constexpr int nx = <<gentran(literal(eval(nx)))$>>;
+    static constexpr int nu = <<gentran(literal(eval(nbrin)))$>>;
+    using state_t   = Eigen::Matrix<real_type, nx, 1>;
+    using control_t = Eigen::Matrix<real_type, nu, 1>;
+    using jac_t     = Eigen::Matrix<real_type, nx, nx>;
+    using jac_u_t   = Eigen::Matrix<real_type, nx, nu>;
+
+    state_t F(const state_t& x, const state_t& xdot, const control_t& u, double t) const;
+    void F_jac(const state_t& x, const state_t& xdot, const control_t& u, double t,
+               jac_t& dFdx, jac_t& dFxdot, jac_u_t& dFdu) const;
+};
+
+<<gentran(literal(eval(filename), "::", eval(filename), "() : param()"))$>>
+<<block([],
+    if length(external) > 0 then
+        gentran(literal(", states(), inputs()"))
+)$>>
+{
+<<block([i],
+    for i:1 thru length(external) do
+        gentran(literal("    ", eval(external[i]), "= 0.0\;", cr)),
+    for i:1 thru length(d_external) do
+        gentran(literal("    ", eval(d_external[i]), "= 0.0\;", cr))
+)$>>
+}
+
+/* out-of-class: the return type must be qualified (class members are only
+ * in scope for the parameter list, not the return type)                   */
+<<gentran(literal(eval(filename), "::state_t ", eval(filename), "::F(const state_t& x, const state_t& xdot, const control_t& u, double t) const", cr))$>>
+    {
+<<block([i],
+    ccurrind: 4,
+    gentran(literal("    (void)t\;", cr)),
+    if nbrin = 0 then
+        gentran(literal("    (void)u\;", cr)),
+    if length(external) > 0 then (
+        for i:1 thru length(x_syms) do (
+            /* populate the named accessors (x in C slot order) */
+            for k:1 thru nbrdof do (
+                if pos_kept[k] and x_idx_pos[k]=i-1 then
+                    gentran(literal("    states\.", eval(states[k]), "= x[", eval(i-1), "]\;", cr))
+            ),
+            for k:1 thru nbrdof do (
+                if velo_kept[k] and x_idx_vel[k]=i-1 then
+                    gentran(literal("    states\.", eval(states_d[k]), "= x[", eval(i-1), "]\;", cr))
+            )
+        ),
+        for i:1 thru nbrin do
+            gentran(literal("    inputs\.", eval(uin[i]), "= u[", eval(i-1), "]\;", cr)),
+        gentran(literal("    const_cast<", eval(filename), "*>(this)->calculateExternal()\;", cr, cr))
+    ),
+    gentran(literal("    state_t res\;", cr)),
+    opt: genopt([f_]),
+    gentran(literal(cr)),
+    for i:1 thru length(f_) do (
+        i_: i-1,
+        do_assign(concat("res[", i_, "]"), opt[1][i])
+    ),
+    gentran(literal("    return res\;", cr))
+)$>>
+}
+
+<<gentran(literal("void ", eval(filename), "::F_jac(const state_t& x, const state_t& xdot, const control_t& u, double t,", cr))$>>
+         jac_t& dFdx, jac_t& dFxdot, jac_u_t& dFdu) const
+    {
+<<block([i],
+    ccurrind: 4,
+    gentran(literal("    (void)t\;", cr)),
+    if nbrin = 0 then (
+        gentran(literal("    (void)u\;", cr)),
+        gentran(literal("    (void)dFdu\;", cr))
+    ),
+    if length(external) > 0 then (
+        for i:1 thru length(x_syms) do (
+            for k:1 thru nbrdof do (
+                if pos_kept[k] and x_idx_pos[k]=i-1 then
+                    gentran(literal("    states\.", eval(states[k]), "= x[", eval(i-1), "]\;", cr))
+            ),
+            for k:1 thru nbrdof do (
+                if velo_kept[k] and x_idx_vel[k]=i-1 then
+                    gentran(literal("    states\.", eval(states_d[k]), "= x[", eval(i-1), "]\;", cr))
+            )
+        ),
+        for i:1 thru nbrin do
+            gentran(literal("    inputs\.", eval(uin[i]), "= u[", eval(i-1), "]\;", cr)),
+        gentran(literal("    const_cast<", eval(filename), "*>(this)->calculateExternalWithDeriv()\;", cr, cr))
+    ),
+    if nbrin = 0 then (
+        opt: genopt([dFdx, dFxdot]),
+        gentran(literal(cr)),
+        genmat(opt[1], nx, nx, 0, 0, "dFdx"),
+        gentran(literal(cr)),
+        genmat(opt[2], nx, nx, 0, 0, "dFxdot")
+    ) else (
+        opt: genopt([dFdx, dFxdot, dFdu]),
+        gentran(literal(cr)),
+        genmat(opt[1], nx, nx, 0, 0, "dFdx"),
+        gentran(literal(cr)),
+        genmat(opt[2], nx, nx, 0, 0, "dFxdot"),
+        gentran(literal(cr)),
+        genmat(opt[3], nx, nbrin, 0, 0, "dFdu")
+    )
+)$>>
+}
+
+<<block([],
+    /* user external equations (define calculateExternal / WithDeriv) */
+    if length(external) > 0 then (
+        gentran(literal("#include \"", eval(filename), "_Externals.hpp\"", cr))
+    )
+)$>>
+
+#endif // "<<gentran(literal(eval(filename)))$>>_OCP_PP_DAE_HPP"
