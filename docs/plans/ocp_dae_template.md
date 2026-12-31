@@ -237,7 +237,7 @@ variant). The test driver therefore uses a **stub**
 ## Validation results (2026-10-28)
 
 `test_dae` (C++17, g++ 13.3, Eigen 3.3.9 at `/usr/local/include/eigen3`,
-ocp++ includes at `/home/jgeisler-ai/repos/ocp++/include`):
+ocp++ includes at `../ocp++/include`):
 **ALL TESTS PASSED** for both models.
 
 - pendulum: 0-param struct (empty `leaf_names`), F matches the analytic
