@@ -55,7 +55,7 @@ model = AcadosModel();
 model_info = struct();
 
 % system parameters
-stateName= {
+dofName= {
 <<block([i], 
     for i:1 thru nbrdof do (
         if not(eliminate_dof_state[i]) then (
@@ -66,9 +66,9 @@ stateName= {
         )
     )
 )$>>};
-makeCasADiNamedVector('q', stateName, [], 1, 0);
+model_info.q = makeCasADiNamedVector('q', dofName, [], 1, 0);
 
-dstateName= {
+ddofName= {
 <<block([i], 
     for i:1 thru nbrdof do (
         if not(eliminate_dof_velo[i]) then (
@@ -79,9 +79,9 @@ dstateName= {
         )
     )
 )$>>};
-makeCasADiNamedVector('qd', dstateName, [], 1, 0);
+model_info.qd = makeCasADiNamedVector('qd', ddofName, [], 1, 0);
 
-ddstateName= {
+dddofName= {
 <<block([i], 
     for i:1 thru nbrdof do (
         if not(eliminate_dof_velo[i]) then (
@@ -92,12 +92,12 @@ ddstateName= {
         )
     )
 )$>>};
-makeCasADiNamedVector('qdd', ddstateName, [], 1, 0);
+model_info.qdd = makeCasADiNamedVector('qdd', dddofName, [], 1, 0);
 
 sym_x= [q; qd];
 
-dstateName_= strcat('dot', stateName);
-makeCasADiNamedVector('xdot1', dstateName_, [], 1, 0);
+ddofName_= strcat('dot', dofName);
+makeCasADiNamedVector('xdot1', ddofName_, [], 1, 0);
 sym_xdot= [xdot1; qdd];
 
 inputName= {
@@ -106,7 +106,7 @@ inputName= {
         gentran(literal("    '", eval(u[i]), "'", cr))
     )
 )$>>};
-makeCasADiNamedVector('sym_u', inputName, [], 1, 0);
+model_info.u = makeCasADiNamedVector('sym_u', inputName, [], 1, 0);
 u= sym_u;
 
 % Parameters
@@ -126,7 +126,7 @@ paramName= struct();
     for i:1 thru length(pre_calc_const) do
         gentran(literal("paramName.", eval(first(pre_calc_const[i])), "= 1\;", cr))
 )$>>
-makeCasADiNamedVector('sym_p', paramName, [], 1, 0);
+model_info.p = makeCasADiNamedVector('sym_p', paramName, [], 1, 0);
 
 
 % external equations
@@ -135,7 +135,7 @@ externalNames= {
     for i:1 thru length(external) do
         gentran(literal("    '", eval(external[i]), "'", cr))
 )$>>};
-makeCasADiNamedVector('externals', externalNames, [], 1, 0);
+model_info.ext = makeCasADiNamedVector('externals', externalNames, [], 1, 0);
         
 <<block([i], 
     if length(external) > 0 then (
@@ -281,25 +281,25 @@ else
 end
 
 n= sum(sizes);
-model.([vec_name '_names'])= names;
-model.([vec_name '_sizes'])= sizes;
-model.([vec_name '_indices'])= [0; cumsum(sizes(1:end-1))];
+model.names = names;
+model.sizes = sizes;
+model.indices = [0; cumsum(sizes(1:end-1))];
 
-model.(['n' vec_name])= n;
+model.n = n;
 if unpack, assignin('caller', ['n' vec_name], n); end
 if exist('uses_sx', 'var') && uses_sx
-    model.(vec_name)= casadi.SX.sym(vec_name, n);
+    model.vec= casadi.SX.sym(vec_name, n);
 else
-    model.(vec_name)= casadi.MX.sym(vec_name, n);
+    model.vec= casadi.MX.sym(vec_name, n);
 end
-if unpack, assignin('caller', vec_name, model.(vec_name)); end
+if unpack, assignin('caller', vec_name, model.vec); end
 
 for i= 1:length(names)
     idx= sum(sizes(1:i-1))+1;
-    model.(['i' vec_name '_' names{i}])= idx;
+    model.idx.(names{i})= idx;
     if unpack, evalin('caller', sprintf('i%s_%s= %d;', vec_name, names{i}, i)); end
     
-    model.([vec_name '_by_name']).(names{i})= model.(vec_name)((1:sizes(i))+idx-1);
+    model.by_name.(names{i})= model.vec((1:sizes(i))+idx-1);
     if unpack, evalin('caller', sprintf('%s= %s(%d:%d);', names{i}, vec_name, idx, idx+sizes(i)-1)); end
 end
 

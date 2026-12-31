@@ -6,11 +6,22 @@ genmat(M, n, m, on, om, name, [varargs]):= block([i, j, i_, j_],
     with_only_consts: 0,
     if length(varargs)>0 then
         with_only_consts: varargs[1],
+        
+    matlab_index: 0,
+    if length(varargs)>1 then
+        matlab_index: varargs[2],
+        
     
     for i:1 thru n do (
-        i_: i-1,
+        if matlab_index=1 then
+            i_: i
+        else
+            i_: i-1,
         for j:1 thru m do (
-            j_: j-1,
+            if matlab_index=1 then
+                j_: j
+            else
+                j_: j-1,
             if listp(M) then
                 M_element: M[(on+i-1)*m + om+j]
             else

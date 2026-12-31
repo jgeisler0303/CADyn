@@ -12,7 +12,7 @@ end
 if ~iscell(files_to_generate)
     files_to_generate= {files_to_generate};
 end
-if ~exist('reduce_consts', 'var')
+if ~exist('reduce_consts', 'var') || isempty(reduce_consts)
     reduce_consts= 0;
 end
 if length(reduce_consts)>1
