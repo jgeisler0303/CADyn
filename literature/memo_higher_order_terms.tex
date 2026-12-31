@@ -1,0 +1,127 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\q}{\mathbf{q}}
+\newcommand{\cadyn}{\textsc{CADyn}}
+\title{Memo: Handling of higher-order elastic terms in \cadyn}
+\author{}
+\date{2 December 2026}
+\begin{document}
+\maketitle
+
+\section*{Question}
+Does \cadyn{} keep and drop the right terms when it builds equations of motion for flexible bodies from
+standard input data (SID)? Reference: Wallrapp~\cite{Wallrapp1994}, whose SID format \cadyn{} uses, and the
+commits \texttt{afeef3b}, \texttt{64280a7}, \texttt{b0e3974} (merged 2 Dec 2026).
+
+\section*{The reference rule}
+The SID theory assumes large rigid motion plus small deformation, a modal representation and equations
+\emph{linearized in the deformation coordinates}~\cite[assumptions (1)--(4)]{Wallrapp1994}. The header of
+Table~1 in~\cite{Wallrapp1994} states the truncation used for the inertia forces:
+\[
+  q_a q_n \approx 0,\qquad q_a\dot q_n = 0,\qquad \dot q_a\dot q_n \approx 0,\qquad
+  \boxed{q_a\ddot q_n \neq 0},\qquad \dot{\mathbf w}\,\mathbf j\,\mathbf w\approx 0 .
+\]
+Products of rigid quantities ($\mathbf a,\boldsymbol\omega,\dot{\boldsymbol\omega}$) with one $q$ are kept.
+$q\ddot q$ is kept on purpose: ``the development of $\mathbf k_{me}$ is considered to keep $\mathbf M$
+symmetrical'' (below Eq.~26). The mass matrix $\mathbf M(\q)$ is expanded to first order in \emph{all} rows,
+so its rigid rows contain $\mathbf C^T(\q)\ddot\q$ with the first-order part of $\mathbf C$.
+Kinematics are expanded to second order (Eqs.~17--20): $\mathbf u = (\boldsymbol\phi^0+\tfrac12\boldsymbol\phi^1\q)\q$
+and $\mathbf A^P = \mathbf I + \mathbf A^{P1}(\q) + \mathbf A^{P2}(\q)$. The second-order parts are what produces
+geometric stiffness, through $\boldsymbol\phi^1,\boldsymbol\psi^1$ (``$\Phi$ route'') or through
+$\mathbf k_\sigma$ (``stress route''); ``only one of them must be taken into account'' (Sec.~IV, Table~6).
+
+\section*{How \cadyn{} orders terms}
+Every elastic coordinate, rate and acceleration is tagged with a marker $\varepsilon$ (rotations additionally
+with $\varepsilon_{\mathrm{rot}}$). The generalized balance $\mathbf f = \sum \partial\mathbf v^T\mathbf R +
+\partial\boldsymbol\omega^T\mathbf M_G + \dots$ is truncated with $\varepsilon^2=0$. Since the fix, the partial
+velocities keep the $\varepsilon$ of their configuration dependence, and only the $\varepsilon$ of the elastic
+rate itself is divided out. The tagged rotation of an elastic frame is $\mathbf I+\varepsilon\mathbf W+
+\tfrac12\varepsilon^2\mathbf W^2$ (exponential map of $\mathbf W = \sum \mathbf{AP}^1_i q_i$). Geometric
+stiffening comes from the SID's first-order Taylor terms ($\mathbf C_t^1$, $\mathbf O_e^1$, node
+$\boldsymbol\Phi^1$), which the generator \texttt{FEMBeam2SID} fills (``$\Phi$ route''); $\mathbf k_\sigma$ is empty.
+
+\section*{Item-by-item comparison}
+\begin{center}
+\small
+\begin{tabular}{>{\raggedright}p{4.6cm} >{\raggedright}p{3.3cm} >{\raggedright\arraybackslash}p{7.2cm}}
+\toprule
+Term class & Wallrapp 1994 & \cadyn{} (after the fix) \\
+\midrule
+$q\,q$, $q\,\dot q$, $\dot q\,\dot q$ (also times rigid quantities) & dropped & dropped. Before the fix, kept through the partial velocities (e.g.\ $s^2\ddot\varphi$, $s\dot s\dot\varphi$ in T1). \\
+one $q$ times rigid quantities & kept & kept \\
+$q\,\ddot q$ & \textbf{kept} (symmetric $\mathbf M$) & \textbf{dropped} ($\ddot q$ carries $\varepsilon$), see below \\
+second-order frame rotation $\mathbf A^{P2}$ & kept & kept since the fix ($\tfrac12\mathbf W^2$); before: missing, which gave the spurious $\Omega^2\psi^2 s$ tower stiffness \\
+geometric stiffness, one route only & required & yes: $\Phi$ route ($\mathbf C_t^1,\mathbf O_e^1$, node force $\times\boldsymbol\Phi^1$); $\mathbf k_\sigma$ unused \\
+geometric stiffness from node torques ($\boldsymbol\Psi^1$) & part of Table~6 & \textbf{missing}: \texttt{FEMBeam2SID} sets $\boldsymbol\Psi^1=0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Evidence}
+A symbolic A/B comparison of all ten tower-elastic CADynTurb models (old vs.\ fixed \cadyn, same SID) shows:
+\begin{itemize}
+\item The fixed residuals are \emph{strictly linear} in the elastic states, rates and accelerations. The old
+  ones reached degree~2 in the rotor and generator equations.
+\item All first-order terms are unchanged except geometric-stiffness ($\psi^2$) terms:
+  \begin{itemize}
+  \item removed: a spurious $\Omega^2\psi^2 s$ tower stiffness (rigid-blade models) and spurious stiffness of
+    follower forces (per-blade loads in T1B1i and T2B1i1cG);
+  \item added: gravity softening of the tilted rotor-nacelle assembly ($\approx0.1\,\%$ of the tower
+    stiffness) and the stiffness of forces defined in the global frame.
+  \end{itemize}
+  A control run with the T1 thrust as a follower force gives zero thrust stiffness, as required.
+\item The generated mass matrix $\partial\mathbf f/\partial\ddot\q$ is symmetric and $\q$-independent for
+  T1B1cG and T2B2cG (collective blade modes). For T1B1i (individual blades) it is \emph{asymmetric} at
+  $\q\neq0$: the tower row contains flap-dependent coupling to $\ddot\varphi$
+  ($\propto m_{d,1}\,q_{\mathrm{flp},i}$, $J_1\,q_{\mathrm{flp},i}$), the rotor row lacks the transpose. This
+  is exactly the $q\,\ddot q$ class of the table.
+\end{itemize}
+
+\section*{Assessment}
+\begin{enumerate}
+\item \textbf{Consistent to first order: yes, after the fix.} \cadyn's $\varepsilon$ scheme is a
+  consistent first-order truncation of the residual. It reproduces Wallrapp's rule in every class except
+  $q\,\ddot q$. The bookkeeping error (partials with $\varepsilon=1$) and the missing $\mathbf A^{P2}$ were genuine
+  defects. They are the classic ``premature linearization'' that loses or falsifies geometric
+  stiffness~\cite{KaneRyanBanerjee1987,Sharf1995}.
+\item \textbf{$q\,\ddot q$ is a deliberate difference, not an error.} Both choices give identical
+  linearizations about $\q=0$. They differ only at $\q\neq0$: \cadyn's $\mathbf M(\q)$ is non-symmetric there,
+  so the equations are no longer derivable from a kinetic energy, and the linearization about a deflected
+  operating point (large static blade flap) differs from Wallrapp's by $O(\q_0)$ in the mass coupling.
+  Keeping $q\,\ddot q$ would restore Lagrangian structure at the cost of more terms. Implementation: do not
+  tag $\ddot q$ with $\varepsilon$, as in Wallrapp's $\ddot{\mathbf u}=\boldsymbol\Phi\ddot\q$.
+\item \textbf{$\varepsilon_{\mathrm{rot}}$ is now redundant.} It occurs only multiplied by $\varepsilon$, so
+  $\varepsilon_{\mathrm{rot}}^2=0$ removes nothing that $\varepsilon^2=0$ keeps. It can be removed, together with
+  a comment in \texttt{cagem\_transform.mac} that still refers to the old truncation of the partials.
+\item \textbf{$\mathbf A^{P2}$ is not unique for frames moved by several modes.} Orthogonality fixes only its
+  symmetric part, $\tfrac12\mathbf W^2$. The antisymmetric part (e.g.\ $\propto[\mathbf W_{FA},\mathbf W_{SS}]$)
+  depends on the rotation parametrization, i.e.\ on second-order beam kinematics ($\boldsymbol\psi^1$), which
+  the SID does not provide~\cite[below Eq.~20]{Wallrapp1994}. The exponential map is the natural choice. It
+  affects only the small fore-aft/side-side cross stiffness (e.g.\ $F_{\mathrm{tow},y}\,x_{\mathrm{nac}}\psi_{FA}\psi_{SS}$ in T2B2cG).
+\item \textbf{Torque-induced geometric stiffness is missing in the data, not in \cadyn.} With
+  $\boldsymbol\Psi^1=0$, e.g.\ the tower-top bending moment from the overhanging rotor-nacelle weight produces no
+  geometric stiffness. Expected to be of the same small order as the gravity term above; worth one check.
+\item \textbf{Scope limit (shared with ElastoDyn).} All of this is linear about the \emph{undeformed}
+  configuration. Wallrapp requires the reference equilibrium to hold (residuum $\Delta^r$, Sec.~IV). Large
+  static blade deflections are outside the theory's accuracy regardless of the truncation details.
+\end{enumerate}
+
+\begin{thebibliography}{9}\small
+\bibitem{Wallrapp1994} O.~Wallrapp, Standardization of flexible body modeling in multibody system codes,
+  Part~I: Definition of standard input data, \emph{Mech.\ Struct.\ Mach.} 22(3):283--304, 1994.
+\bibitem{WallrappSchwertassek1991} O.~Wallrapp, R.~Schwertassek, Representation of geometric stiffening in
+  multibody system simulation, \emph{Int.\ J.\ Numer.\ Meth.\ Eng.} 32:1833--1850, 1991.
+\bibitem{Wallrapp1991} O.~Wallrapp, Linearized flexible multibody dynamics including geometric stiffening
+  effects, \emph{Mech.\ Struct.\ Mach.} 19(3):385--409, 1991.
+\bibitem{SchwertassekWallrapp1999} R.~Schwertassek, O.~Wallrapp, \emph{Dynamik flexibler
+  Mehrk\"orpersysteme}, Vieweg, 1999.
+\bibitem{KaneRyanBanerjee1987} T.R.~Kane, R.R.~Ryan, A.K.~Banerjee, Dynamics of a cantilever beam attached to
+  a moving base, \emph{J.\ Guid.\ Control Dyn.} 10(2):139--151, 1987.
+\bibitem{PadillaVonFlotow1992} C.E.~Padilla, A.H.~von~Flotow, Nonlinear strain-displacement relations and
+  flexible multibody dynamics, \emph{J.\ Guid.\ Control Dyn.} 15(1):128--136, 1992.
+\bibitem{Sharf1995} I.~Sharf, Geometric stiffening in multibody dynamics formulations, \emph{J.\ Guid.\
+  Control Dyn.} 18(4):882--890, 1995.
+\end{thebibliography}
+\end{document}

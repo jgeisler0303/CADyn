@@ -1,3 +1,6 @@
+# copyrighted papers and compiled documents
+literature/*.pdf
+
 examples/test/
 .directory
 .cproject
