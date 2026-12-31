@@ -26,7 +26,8 @@ end
 v= ver;
 is_matlab= ~strcmp(v(1).Name, 'Octave');
 if is_matlab
-    clear mex
+    [~, mex_function]= fileparts(mex_name);
+    clear(mex_function) % not "clear mex": this would unload the acados solvers in use and crash MATLAB
     output_str= '-output';
 else
     clear(mex_name);
